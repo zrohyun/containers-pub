@@ -75,7 +75,7 @@ jobs:
           cache-from: type=gha,scope=dev-cli-${{ matrix.runner }}
           cache-to: type=gha,mode=max,scope=dev-cli-${{ matrix.runner }}
           outputs: ${{ env.PUSH == 'true' && format('type=image,name=ghcr.io/{0}/base-dev-cli,push-by-digest=true,name-canonical=true,push=true', needs.meta.outputs.owner) || 'type=docker' }}
-          tags: ${{ env.PUSH == 'true' && '' || 'local/base-dev-cli:test' }}
+          tags: ${{ env.PUSH != 'true' && 'local/base-dev-cli:test' || '' }}
       - name: smoke
         if: env.PUSH != 'true'
         run: docker run --rm local/base-dev-cli:test dev-tools-versions
