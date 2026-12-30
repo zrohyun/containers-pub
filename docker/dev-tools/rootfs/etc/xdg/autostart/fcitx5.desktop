@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Fcitx 5
+Comment=Input method (Korean: Hangul, toggle with Ctrl+Space or the Hangul key)
+Exec=fcitx5 -d --replace
+Icon=fcitx
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications

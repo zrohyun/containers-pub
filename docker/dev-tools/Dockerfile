@@ -91,5 +91,8 @@ RUN apt-get update \
 ENV GTK_IM_MODULE=fcitx \
     QT_IM_MODULE=fcitx \
     XMODIFIERS=@im=fcitx
-# s6 longrun that starts `paseo daemon run` as abc when PASEO_ENABLE=true.
+# s6 longrun that starts `paseo daemon run` as abc when PASEO_ENABLE=true,
+# plus fcitx5 XDG autostart.
 COPY rootfs/etc/ /etc/
+# Seeds a default us+hangul fcitx5 profile in /config on first boot.
+COPY --chmod=0755 rootfs/custom-cont-init.d/ /custom-cont-init.d/
