@@ -2,7 +2,11 @@
 Type=Application
 Name=Fcitx 5
 Comment=Input method (Korean: Hangul, toggle with Ctrl+Space or the Hangul key)
-Exec=fcitx5 -d --replace
+# Start fcitx5 through the session bus, not directly. The bus also D-Bus-activates
+# org.fcitx.Fcitx5 when an app asks for it. A direct `fcitx5 -d` raced that activation
+# and left two instances (one without the bus, holding XIM), which broke Hangul
+# toggling. StartServiceByName is idempotent: the bus starts at most one.
+Exec=dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.StartServiceByName string:org.fcitx.Fcitx5 uint32:0
 Icon=fcitx
 NoDisplay=true
 X-GNOME-Autostart-Phase=Applications
