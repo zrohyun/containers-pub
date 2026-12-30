@@ -1,0 +1,25 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Seed a default fcitx5 profile (US keyboard + Hangul) once; never overwrite user changes.
+f=/config/.config/fcitx5/profile
+[[ -e "$f" ]] && exit 0
+mkdir -p "$(dirname "$f")"
+cat > "$f" <<'PROFILE'
+[Groups/0]
+Name=Default
+Default Layout=us
+DefaultIM=hangul
+
+[Groups/0/Items/0]
+Name=keyboard-us
+Layout=
+
+[Groups/0/Items/1]
+Name=hangul
+Layout=
+
+[GroupOrder]
+0=Default
+PROFILE
+chown -R abc:abc /config/.config/fcitx5
+echo "**** fcitx5: seeded default profile (us + hangul) ****"
