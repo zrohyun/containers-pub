@@ -1,0 +1,155 @@
+name: publish-dev-images
+
+# base-dev-cli (amd64+arm64) and base-desk (amd64) from docker/dev-tools/Dockerfile.
+# Public repo -> GitHub-hosted runners (incl. ubuntu-24.04-arm) are free.
+# Tags: :latest (rolling), :YYYYMMDD, :sha-<short>. Consumers should pin @sha256.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 1 * *"
+  pull_request:
+    paths:
+      - docker/dev-tools/**
+      - .github/workflows/publish-dev-images.yml
+  push:
+    branches: [main]
+    paths:
+      - docker/dev-tools/**
+      - .github/workflows/publish-dev-images.yml
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # Bump deliberately (renovate/dependabot or by hand), then the image digests change.
+  WEBTOP_BASE: lscr.io/linuxserver/webtop:ubuntu-xfce@sha256:f1b598cc2c93daa042a4fe87926b22abaddb8fd190bb25d02f01cca80b0ad6aa
+  PUSH: ${{ github.event_name != 'pull_request' }}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  meta:
+    runs-on: ubuntu-24.04
+    outputs:
+      owner: ${{ steps.m.outputs.owner }}
+      date: ${{ steps.m.outputs.date }}
+      sha: ${{ steps.m.outputs.sha }}
+    steps:
+      - id: m
+        run: |
+          echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+  dev-cli:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/dev-tools
+          target: dev-cli
+          platforms: ${{ matrix.platform }}
+          cache-from: type=gha,scope=dev-cli-${{ matrix.runner }}
+          cache-to: type=gha,mode=max,scope=dev-cli-${{ matrix.runner }}
+          outputs: ${{ env.PUSH == 'true' && format('type=image,name=ghcr.io/{0}/base-dev-cli,push-by-digest=true,name-canonical=true,push=true', needs.meta.outputs.owner) || 'type=docker' }}
+          tags: ${{ env.PUSH == 'true' && '' || 'local/base-dev-cli:test' }}
+      - name: smoke
+        if: env.PUSH != 'true'
+        run: docker run --rm local/base-dev-cli:test dev-tools-versions
+      - name: export digest
+        if: env.PUSH == 'true'
+        run: |
+          mkdir -p /tmp/digests
+          d="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${d#sha256:}"
+      - uses: actions/upload-artifact@v4
+        if: env.PUSH == 'true'
+        with:
+          name: digests-dev-cli-${{ matrix.runner }}
+          path: /tmp/digests/*
+          retention-days: 1
+
+  dev-cli-manifest:
+    needs: [meta, dev-cli]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: digests-dev-cli-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: create manifest list
+        working-directory: /tmp/digests
+        run: |
+          img="ghcr.io/${{ needs.meta.outputs.owner }}/base-dev-cli"
+          docker buildx imagetools create \
+            -t "$img:latest" -t "$img:${{ needs.meta.outputs.date }}" -t "$img:sha-${{ needs.meta.outputs.sha }}" \
+            $(printf "$img@sha256:%s " *)
+          docker buildx imagetools inspect "$img:sha-${{ needs.meta.outputs.sha }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  desk:
+    needs: meta
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk (webtop base is several GB)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/dev-tools
+          target: desk
+          platforms: linux/amd64
+          build-args: BASE=${{ env.WEBTOP_BASE }}
+          load: ${{ env.PUSH != 'true' }}
+          push: ${{ env.PUSH == 'true' }}
+          cache-from: type=gha,scope=desk
+          cache-to: type=gha,mode=max,scope=desk
+          tags: |
+            ghcr.io/${{ needs.meta.outputs.owner }}/base-desk:latest
+            ghcr.io/${{ needs.meta.outputs.owner }}/base-desk:${{ needs.meta.outputs.date }}
+            ghcr.io/${{ needs.meta.outputs.owner }}/base-desk:sha-${{ needs.meta.outputs.sha }}
+      - name: smoke
+        if: env.PUSH != 'true'
+        run: docker run --rm --entrypoint dev-tools-versions ghcr.io/${{ needs.meta.outputs.owner }}/base-desk:latest
+      - name: summary
+        if: env.PUSH == 'true'
+        run: echo "base-desk digest ${{ steps.build.outputs.digest }}" | tee -a "$GITHUB_STEP_SUMMARY"

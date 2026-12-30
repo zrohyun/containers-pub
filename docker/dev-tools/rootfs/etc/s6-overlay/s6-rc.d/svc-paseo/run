@@ -1,0 +1,24 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Paseo daemon inside the desktop container (same netns/PID ns as the browser,
+# so agents reach localhost dev servers, OAuth callbacks, DISPLAY=:1 directly).
+#
+#   PASEO_ENABLE=true                 turn it on (default off)
+#   PASEO_PASSWORD_FILE=/run/secrets/paseo_pw   required when enabled
+#   PASEO_LISTEN / PASEO_HOSTNAMES / ...        passed through to paseo
+if [[ "${PASEO_ENABLE:-false}" != "true" ]]; then
+    exec sleep infinity
+fi
+pw_file="${PASEO_PASSWORD_FILE:-/run/secrets/paseo_pw}"
+if [[ ! -s "${pw_file}" ]]; then
+    echo "**** svc-paseo: ${pw_file} missing or empty, not starting ****"
+    exec sleep infinity
+fi
+export HOME=/config
+export DISPLAY="${DISPLAY:-:1}"
+export PASEO_LISTEN="${PASEO_LISTEN:-127.0.0.1:6767}"
+export PASEO_PASSWORD="$(cat "${pw_file}")"
+mkdir -p /config/workspace && chown abc:abc /config/workspace
+cd /config
+umask 077
+exec s6-setuidgid abc paseo daemon run

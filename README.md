@@ -6,7 +6,23 @@ GHCR 재사용형 CI 베이스 이미지 배포 저장소.
 
 ## 이미지 구성
 
-관리 대상은 `base-ubuntu-apt-brew` 단일 이미지.
+관리 대상 이미지.
+
+| 이미지 | 플랫폼 | 정의 | 워크플로 |
+|---|---|---|---|
+| `base-ubuntu-apt-brew` | amd64 | `docker/ubuntu-apt-brew/Dockerfile` | `publish-base-images.yml` |
+| `base-dev-cli` | amd64, arm64 | `docker/dev-tools/Dockerfile` (`target=dev-cli`) | `publish-dev-images.yml` |
+| `base-desk` | amd64 | `docker/dev-tools/Dockerfile` (`target=desk`, `BASE=webtop@sha256`) | `publish-dev-images.yml` |
+
+### base-dev-cli / base-desk
+
+- 공통 도구층(`tools`): git, gh, tmux, jq, ripgrep, fd, build-essential, python3, Node 24, uv, 그리고 버전을 고정한 agent CLI(`paseo`, `claude`, `codex`, `opencode`). 이미지 안에서는 자동 업데이트를 끈다. 버전을 올릴 때는 build arg를 바꾼다.
+- `base-dev-cli`: Ubuntu 24.04, UID 1000 `dev` 사용자로 동작하는 headless agent 박스.
+- `base-desk`: linuxserver webtop(XFCE, Selkies) 위에 도구층, 한글 입력(fcitx5-hangul), CJK 폰트를 얹는다. s6 `svc-paseo`는 `PASEO_ENABLE=true`와 `/run/secrets/paseo_pw`가 있을 때만 `paseo daemon run`을 `abc`(UID 1000, HOME=/config) 사용자로 띄운다. 기본 바인딩은 `127.0.0.1:6767`이다.
+- 개인 설정(dotfiles), 토큰, 내부 주소는 넣지 않는다. 그런 것은 private 하위 이미지나 런타임 마운트로 넣는다.
+- 태그: `:latest`, `:YYYYMMDD`, `:sha-<7>`. 하위 이미지는 `@sha256` digest로 고정한다.
+
+### base-ubuntu-apt-brew
 
 - Ubuntu 24.04 기반
 - `apt-get update` 수행 후 Homebrew 설치에 필요한 최소 패키지 설치
