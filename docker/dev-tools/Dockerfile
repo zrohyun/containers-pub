@@ -88,6 +88,29 @@ RUN apt-get update \
       fcitx5 fcitx5-hangul fcitx5-config-qt fcitx5-frontend-gtk3 fcitx5-frontend-qt5 \
       im-config fonts-noto-cjk fonts-nanum \
  && rm -rf /var/lib/apt/lists/*
+# GNOME-like look (applied per user by /usr/local/bin/desk-look) and the browsers people expect.
+# Chrome/Edge run unprivileged like the image's Chromium: no user-namespace sandbox, so the
+# flags match the webtop chromium wrapper; keyring prompt and first-run wizards are skipped.
+ARG BROWSER_FLAGS="--no-sandbox --test-type --password-store=basic --no-first-run"
+RUN set -eux; \
+    install -d -m 0755 /etc/apt/keyrings; \
+    curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc; \
+    curl -fsSL https://packages.microsoft.com/keys/microsoft.asc -o /etc/apt/keyrings/microsoft.asc; \
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list; \
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/microsoft.asc] https://packages.microsoft.com/repos/edge stable main" > /etc/apt/sources.list.d/microsoft-edge.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends yaru-theme-gtk yaru-theme-icon plank google-chrome-stable microsoft-edge-stable; \
+    rm -rf /var/lib/apt/lists/*; \
+    for f in google-chrome.desktop com.google.Chrome.desktop microsoft-edge.desktop com.microsoft.Edge.desktop; do \
+      [ -f "/usr/share/applications/$f" ] || continue; \
+      sed -i -E "s#^Exec=(/usr/bin/(google-chrome-stable|microsoft-edge-stable))#Exec=\\1 ${BROWSER_FLAGS}#" "/usr/share/applications/$f"; \
+      install -D -m 0644 "/usr/share/applications/$f" "/usr/local/share/applications/$f"; \
+    done; \
+    printf '#!/bin/sh\nexec /usr/bin/google-chrome-stable %s "$@"\n' "${BROWSER_FLAGS}" > /usr/local/bin/chrome; \
+    printf '#!/bin/sh\nexec /usr/bin/microsoft-edge-stable %s "$@"\n' "${BROWSER_FLAGS}" > /usr/local/bin/edge; \
+    chmod 0755 /usr/local/bin/chrome /usr/local/bin/edge; \
+    sed 's/^Icon=org.xfce.thunar$/Icon=system-file-manager/' /usr/share/applications/thunar.desktop > /usr/local/share/applications/thunar.desktop; \
+    google-chrome-stable --version; microsoft-edge-stable --version
 ENV GTK_IM_MODULE=fcitx \
     QT_IM_MODULE=fcitx \
     XMODIFIERS=@im=fcitx
