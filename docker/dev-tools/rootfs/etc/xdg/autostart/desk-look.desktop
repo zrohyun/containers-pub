@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Desk look and dock
+Comment=Applies the base-desk look once (Yaru-dark, top bar, left dock), then runs plank
+Exec=/usr/local/bin/desk-look
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications

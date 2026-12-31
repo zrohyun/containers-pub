@@ -1,0 +1,58 @@
+#!/bin/sh
+# XFCE session autostart for base-desk: apply the GNOME-like look once per version, then run
+# the dock. The user's later changes are never overwritten (marker per version); the previous
+# ~/.config/xfce4 is backed up first. Opt out with DESK_LOOK=off.
+#   look: Yaru-dark theme + icons, Ubuntu font, thin dark top bar (menu left; tray, clock right),
+#         no desktop icons, plank dock on the left (Chrome, Edge, terminal, files).
+V=1
+state="$HOME/.config/desk-look"; mark="$state/applied-v$V"
+if [ "${DESK_LOOK:-on}" != off ] && [ ! -e "$mark" ]; then
+  mkdir -p "$state"
+  [ -d "$HOME/.config/xfce4" ] && cp -a "$HOME/.config/xfce4" "$state/backup-xfce4-$(date +%Y%m%d%H%M%S)"
+  for i in $(seq 1 30); do xfconf-query -c xfce4-panel -p /panels >/dev/null 2>&1 && break; sleep 1; done
+  q() { xfconf-query "$@"; }
+  q -c xsettings -p /Net/ThemeName -n -t string -s Yaru-dark
+  q -c xsettings -p /Net/IconThemeName -n -t string -s Yaru-dark
+  q -c xsettings -p /Gtk/FontName -n -t string -s "Ubuntu 11"
+  wm=Yaru-dark; [ -d /usr/share/themes/$wm/xfwm4 ] || wm=Yaru; [ -d /usr/share/themes/$wm/xfwm4 ] || wm=Default
+  q -c xfwm4 -p /general/theme -n -t string -s "$wm"
+  q -c xfwm4 -p /general/title_font -n -t string -s "Ubuntu Bold 10"
+  q -c xfwm4 -p /general/title_alignment -n -t string -s center
+  q -c xfce4-desktop -p /desktop-icons/style -n -t int -s 0
+  # top bar: [menu "Activities"] [expander] [tray] [audio] [clock]
+  ids=$(q -c xfce4-panel -p /panels/panel-1/plugin-ids 2>/dev/null | tail -n +3 | grep -v '^$')
+  find_id() { for i in $ids; do [ "$(q -c xfce4-panel -p /plugins/plugin-$i 2>/dev/null)" = "$1" ] && { echo "$i"; return; }; done; }
+  menu=$(find_id applicationsmenu); tray=$(find_id systray); [ -n "$tray" ] || tray=$(find_id statusnotifier)
+  pa=$(find_id pulseaudio); clock=$(find_id clock)
+  [ -n "$menu" ] || { menu=90; q -c xfce4-panel -p /plugins/plugin-90 -n -t string -s applicationsmenu; }
+  [ -n "$clock" ] || { clock=91; q -c xfce4-panel -p /plugins/plugin-91 -n -t string -s clock; }
+  q -c xfce4-panel -p /plugins/plugin-92 -n -t string -s separator
+  q -c xfce4-panel -p /plugins/plugin-92/expand -n -t bool -s true
+  q -c xfce4-panel -p /plugins/plugin-92/style -n -t uint -s 0
+  q -c xfce4-panel -p /plugins/plugin-$menu/show-button-title -n -t bool -s true
+  q -c xfce4-panel -p /plugins/plugin-$menu/button-title -n -t string -s Activities
+  q -c xfce4-panel -p /plugins/plugin-$clock/mode -n -t uint -s 2
+  q -c xfce4-panel -p /plugins/plugin-$clock/digital-layout -n -t uint -s 3
+  q -c xfce4-panel -p /plugins/plugin-$clock/digital-time-format -n -t string -s "%b %-d  %H:%M"
+  args=""; for i in $menu 92 $tray $pa $clock; do args="$args -t int -s $i"; done
+  q -c xfce4-panel -p /panels/panel-1/plugin-ids -rR
+  # shellcheck disable=SC2086
+  q -c xfce4-panel -p /panels/panel-1/plugin-ids -n -a $args
+  q -c xfce4-panel -p /panels/panel-1/size -n -t uint -s 28
+  q -c xfce4-panel -p /panels/panel-1/background-style -n -t uint -s 1
+  q -c xfce4-panel -p /panels/panel-1/background-rgba -n -t double -s 0.09 -t double -s 0.09 -t double -s 0.09 -t double -s 1
+  q -c xfce4-panel -p /panels/dark-mode -n -t bool -s true
+  xfce4-panel -r >/dev/null 2>&1 &
+  # dock (plank keeps its settings in dconf)
+  L="$HOME/.config/plank/dock1/launchers"; mkdir -p "$L"; items=""
+  for a in google-chrome microsoft-edge xfce4-terminal thunar; do
+    f=/usr/local/share/applications/$a.desktop; [ -f "$f" ] || f=/usr/share/applications/$a.desktop; [ -f "$f" ] || continue
+    printf '[PlankDockItemPreferences]\nLauncher=file://%s\n' "$f" > "$L/$a.dockitem"
+    items="$items${items:+,}'$a.dockitem'"
+  done
+  S=net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/
+  gsettings set $S position left; gsettings set $S icon-size 44
+  gsettings set $S theme Transparent; gsettings set $S dock-items "[$items]"
+  touch "$mark"
+fi
+exec plank
