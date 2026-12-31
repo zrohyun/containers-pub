@@ -1,0 +1,24 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Optional VNC view of the same X11 desktop (:1) that Selkies streams.
+#   VNC_ENABLE=true                      turn it on (default off)
+#   VNC_PASSWORD_FILE=/run/secrets/vnc_pw   required; VNC uses only the first 8 characters
+# Listens on 5900 inside the container; publish it to loopback only and expose it on the tailnet
+# (tailscale serve --tcp). Never put VNC on the public internet.
+if [[ "${VNC_ENABLE:-false}" != "true" ]]; then
+    exec sleep infinity
+fi
+pw="${VNC_PASSWORD_FILE:-/run/secrets/vnc_pw}"
+if [[ ! -s "$pw" ]]; then
+    echo "**** svc-vnc: $pw missing or empty, not starting ****"
+    exec sleep infinity
+fi
+for i in $(seq 1 120); do
+    [[ -S /tmp/.X11-unix/X1 && -s /config/.XDG/Xauthority ]] && break
+    sleep 1
+done
+install -d -m 0700 -o abc -g abc /tmp/vnc
+s6-setuidgid abc x11vnc -storepasswd "$(head -n1 "$pw")" /tmp/vnc/passwd >/dev/null 2>&1
+chmod 0600 /tmp/vnc/passwd
+exec s6-setuidgid abc x11vnc -display :1 -auth /config/.XDG/Xauthority -rfbport 5900 \
+    -rfbauth /tmp/vnc/passwd -forever -shared -noxdamage -quiet
