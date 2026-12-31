@@ -99,7 +99,7 @@ RUN set -eux; \
     echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list; \
     echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/microsoft.asc] https://packages.microsoft.com/repos/edge stable main" > /etc/apt/sources.list.d/microsoft-edge.list; \
     apt-get update; \
-    apt-get install -y --no-install-recommends yaru-theme-gtk yaru-theme-icon plank google-chrome-stable microsoft-edge-stable; \
+    apt-get install -y --no-install-recommends yaru-theme-gtk yaru-theme-icon plank x11vnc google-chrome-stable microsoft-edge-stable; \
     rm -rf /var/lib/apt/lists/*; \
     for f in google-chrome.desktop com.google.Chrome.desktop microsoft-edge.desktop com.microsoft.Edge.desktop; do \
       [ -f "/usr/share/applications/$f" ] || continue; \
@@ -114,8 +114,8 @@ RUN set -eux; \
 ENV GTK_IM_MODULE=fcitx \
     QT_IM_MODULE=fcitx \
     XMODIFIERS=@im=fcitx
-# s6 longrun that starts `paseo daemon run` as abc when PASEO_ENABLE=true,
-# plus fcitx5 XDG autostart.
+# s6 longruns: `paseo daemon run` (PASEO_ENABLE=true) and an x11vnc view of :1
+# (VNC_ENABLE=true), plus fcitx5 / desk-look XDG autostart.
 COPY rootfs/etc/ /etc/
 # Seeds a default us+hangul fcitx5 profile in /config on first boot.
 COPY --chmod=0755 rootfs/custom-cont-init.d/ /custom-cont-init.d/
