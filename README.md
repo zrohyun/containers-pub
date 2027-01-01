@@ -12,6 +12,7 @@ GHCR 재사용형 CI 베이스 이미지 배포 저장소.
 |---|---|---|---|
 | `base-ubuntu-apt-brew` | amd64 | `docker/ubuntu-apt-brew/Dockerfile` | `publish-base-images.yml` |
 | `base-dev-cli` | amd64, arm64 | `docker/dev-tools/Dockerfile` (`target=dev-cli`) | `publish-dev-images.yml` |
+| `nfs-server` | amd64, arm64 | `docker/nfs-server/` | `publish-nfs-server.yml` |
 | `base-desk` | amd64 | `docker/dev-tools/Dockerfile` (`target=desk`, `BASE=webtop@sha256`) | `publish-dev-images.yml` |
 
 ### base-dev-cli / base-desk
@@ -70,3 +71,7 @@ Docker 설치 환경 기준:
   - `docker/ubuntu-apt-brew/Dockerfile`
 - 로컬 점검 스크립트:
   - `scripts/local-build-test.sh`
+
+### nfs-server
+
+NFSv4 전용 서버다. 호스트 커널 nfsd를 쓰므로 `privileged`와 `network_mode: host`로 실행한다. `/etc/exports`는 바인드 마운트로 넣고, `NFS_ALLOW`에 허용 IP를, `FW_EXTRA_TCP`에 같은 허용 목록으로 지킬 추가 포트를 준다. 시작할 때 자기 전용 nftables 테이블 `inet homelab_nfs`를 만들고, 종료할 때 export 해제 → nfsd 0 → 테이블 삭제 순으로 정리한다. lease와 grace는 15초다.
