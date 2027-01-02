@@ -21,6 +21,8 @@ fi
 state="${TS_STATE_DIR:-/config/.tailscale}"
 sock=/var/run/tailscale/tailscaled.sock
 install -d -m 0700 -o root -g root "$state"
+# Re-assert root-only ownership every start (an init step that chowns /config must not hand the node key to abc).
+chown -R root:root "$state"; chmod 0700 "$state"
 install -d -m 0755 /var/run/tailscale
 tun=userspace-networking
 if [[ -c /dev/net/tun ]] && ip tuntap add mode tun name ts-probe 2>/dev/null; then
