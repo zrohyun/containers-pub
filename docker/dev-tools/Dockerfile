@@ -111,11 +111,20 @@ RUN set -eux; \
     chmod 0755 /usr/local/bin/chrome /usr/local/bin/edge; \
     sed 's/^Icon=org.xfce.thunar$/Icon=system-file-manager/' /usr/share/applications/thunar.desktop > /usr/local/share/applications/thunar.desktop; \
     google-chrome-stable --version; microsoft-edge-stable --version
+# Tailscale for an optional tailnet identity of the desk container itself (svc-tailscale, TS_ENABLE=true).
+# Static release tarball, checksum-verified; bump both args together.
+ARG TAILSCALE_VERSION=1.106.6
+ARG TAILSCALE_SHA256=c5913f5e0ffe507759df6bdc318c6668b808dd798dd48ccdb085403c3b702eb7
+RUN set -eux; f="tailscale_${TAILSCALE_VERSION}_amd64.tgz"; cd /tmp; \
+    curl -fsSLO "https://pkgs.tailscale.com/stable/${f}"; \
+    echo "${TAILSCALE_SHA256}  ${f}" | sha256sum -c -; \
+    tar -xzf "${f}"; install -m 0755 "tailscale_${TAILSCALE_VERSION}_amd64/tailscale" "tailscale_${TAILSCALE_VERSION}_amd64/tailscaled" /usr/local/bin/; \
+    rm -rf /tmp/tailscale_*; tailscale version
 ENV GTK_IM_MODULE=fcitx \
     QT_IM_MODULE=fcitx \
     XMODIFIERS=@im=fcitx
-# s6 longruns: `paseo daemon run` (PASEO_ENABLE=true) and an x11vnc view of :1
-# (VNC_ENABLE=true), plus fcitx5 / desk-look XDG autostart.
+# s6 longruns: `paseo daemon run` (PASEO_ENABLE=true), an x11vnc view of :1 (VNC_ENABLE=true) and
+# tailscaled (TS_ENABLE=true), plus fcitx5 / desk-look XDG autostart and a fixed-width "monospace".
 COPY rootfs/etc/ /etc/
 # Seeds a default us+hangul fcitx5 profile in /config on first boot.
 COPY --chmod=0755 rootfs/custom-cont-init.d/ /custom-cont-init.d/

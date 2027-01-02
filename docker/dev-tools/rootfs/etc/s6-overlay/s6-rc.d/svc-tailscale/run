@@ -1,0 +1,56 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Optional tailnet identity for the desk container itself, so the desk is its own tailnet node
+# (e.g. "desk") instead of borrowing the host's. The node state lives in /config, so moving
+# /config to another host moves the same node (same name, IP and ACL). Never run two copies
+# of one state at once.
+#
+#   TS_ENABLE=true                         turn it on (default off)
+#   TS_AUTHKEY_FILE=/run/secrets/ts_authkey  needed only for the first login (no state yet)
+#   TS_HOSTNAME=desk                       tailnet machine name
+#   TS_TAGS=tag:desktop                    advertised tags (must match the auth key)
+#   TS_SERVE_HTTPS=3000                    local port served at https://<name>.<tailnet>.ts.net (443); empty = none
+#   TS_STATE_DIR=/config/.tailscale        root-only; agents (abc) cannot read the node key
+#
+# Kernel TUN when /dev/net/tun exists and NET_ADMIN is granted: tailnet traffic in both directions
+# uses this node's identity and ACL. Otherwise userspace networking: inbound works (serve, and
+# tailnet connections to ports listening in the container), outbound tailnet is not routed.
+if [[ "${TS_ENABLE:-false}" != "true" ]]; then
+    exec sleep infinity
+fi
+state="${TS_STATE_DIR:-/config/.tailscale}"
+sock=/var/run/tailscale/tailscaled.sock
+install -d -m 0700 -o root -g root "$state"
+install -d -m 0755 /var/run/tailscale
+tun=userspace-networking
+if [[ -c /dev/net/tun ]] && ip tuntap add mode tun name ts-probe 2>/dev/null; then
+    ip tuntap del mode tun name ts-probe
+    tun=tailscale0
+fi
+echo "**** svc-tailscale: tun=${tun} state=${state} ****"
+
+(
+    ts() { tailscale --socket="$sock" "$@"; }
+    st=NoState
+    for _ in $(seq 1 60); do
+        st=$(ts status --json 2>/dev/null | jq -r '.BackendState // empty') || true
+        [[ -n "$st" && "$st" != NoState ]] && break; sleep 1
+    done
+    args=(--reset --hostname="${TS_HOSTNAME:-desk}" --accept-dns=false --accept-routes=false)
+    [[ -n "${TS_TAGS:-}" ]] && args+=(--advertise-tags="${TS_TAGS}")
+    [[ "$tun" == tailscale0 ]] && args+=(--netfilter-mode=off)
+    key="${TS_AUTHKEY_FILE:-/run/secrets/ts_authkey}"
+    if [[ "$st" == NeedsLogin ]]; then
+        if [[ -s "$key" ]]; then args+=(--auth-key="file:${key}")
+        else echo "**** svc-tailscale: not logged in and ${key} is missing ****"; exit 0; fi
+    fi
+    if ts up "${args[@]}" --timeout=120s; then
+        [[ -z "${TS_SERVE_HTTPS:-}" ]] || ts serve --bg --https=443 "http://127.0.0.1:${TS_SERVE_HTTPS}" >/dev/null
+        echo "**** svc-tailscale: up as $(ts status --json | jq -r '.Self.DNSName') ****"
+    else
+        echo "**** svc-tailscale: tailscale up failed ****"
+    fi
+) &
+
+exec tailscaled --state="${state}/tailscaled.state" --statedir="${state}" --socket="$sock" \
+    --tun="$tun" --port=0 --no-logs-no-support
